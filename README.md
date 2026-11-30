@@ -1,5 +1,7 @@
 # MiniMux
 
+[![CI](https://github.com/DeanKertai/minimux/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/DeanKertai/minimux/actions/workflows/ci.yml)
+
 A very thin, zero-dependency wrapper around Go's `net/http.ServeMux` that adds
 Gin-style ergonomics:
 
