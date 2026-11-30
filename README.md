@@ -1,4 +1,4 @@
-# ThinMux
+# MiniMux
 
 A very thin, zero-dependency wrapper around Go's `net/http.ServeMux` that adds
 Gin-style ergonomics:
@@ -12,7 +12,7 @@ The standard library does everything else.
 ## Development
 
 ```sh
-make tools  # install the pinned golangci-lint (once)
+make tools  # install linting tools (once)
 make lint   # gofmt, tidy, vet, golangci-lint, govulncheck
 make test   # tests with coverage
 make check  # lint + test
