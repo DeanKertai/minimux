@@ -1,0 +1,39 @@
+version: "2"
+
+run:
+  tests: true
+
+linters:
+  # standard = errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose     # unclosed HTTP response bodies
+    - errorlint     # error comparisons that break with wrapped errors
+    - gocritic      # common bugs and style issues
+    - gosec         # security issues
+    - misspell      # spelling mistakes in comments and strings
+    - nilerr        # returning nil after checking err != nil
+    - revive        # golint successor (exported docs, naming)
+    - unconvert     # unnecessary type conversions
+    - unparam       # unused function parameters
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # struct layout is chosen for readability
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: error-return
+        - name: error-naming
+        - name: receiver-naming
+        - name: indent-error-flow
+        - name: unused-parameter
+          disabled: true # handlers often ignore their *Context
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
