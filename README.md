@@ -11,6 +11,21 @@ Gin-style ergonomics:
 
 The standard library does everything else.
 
+## Example Usage
+
+```go
+r := minimux.New()
+r.Use(middleware.Recovery()) // github.com/DeanKertai/minimux/middleware
+
+api := r.Group("/api", authMiddleware)
+api.GET("/users/{id}", func(c *minimux.Context) {
+    c.JSON(http.StatusOK, map[string]string{"id": c.Param("id"), "user": c.GetString("user")})
+})
+
+srv := &http.Server{Addr: ":8080", Handler: r, ReadHeaderTimeout: 5 * time.Second}
+log.Fatal(srv.ListenAndServe())
+```
+
 ## Development
 
 ```sh
