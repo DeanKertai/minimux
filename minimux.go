@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/DeanKertai/minimux/internal/pattern"
 )
@@ -16,26 +17,58 @@ type HandlerFunc func(*Context)
 type Engine struct {
 	RouterGroup
 
-	mux *http.ServeMux
-	mu  sync.RWMutex
+	mux              *http.ServeMux
+	trustProxy       atomic.Bool
+	trustedProxyHops atomic.Int64
+	mu               sync.RWMutex
+}
+
+// SetTrustProxy controls whether Context.ClientIP trusts the X-Forwarded-For
+// header. It is disabled by default
+//
+// Enable it only when running behind a trusted reverse proxy that sets
+// the header, because clients can spoof it otherwise
+func (e *Engine) SetTrustProxy(trust bool) *Engine {
+	e.trustProxy.Store(trust)
+
+	// Return Engine so it can be chained
+	return e
+}
+
+// SetTrustedProxyHops sets how many trusted proxies sit in front of minimux,
+// used by Context.ClientIP when SetTrustProxy is enabled. It defaults to 1.
+//
+// Each proxy appends the address of the peer it received the connection from,
+// so the client is the nth entry counting from the right of X-Forwarded-For.
+// It returns the Engine for chaining. It panics if n is less than 1.
+func (e *Engine) SetTrustedProxyHops(n int) *Engine {
+	if n < 1 {
+		panic(fmt.Sprintf("minimux: SetTrustedProxyHops requires n >= 1, got %d", n))
+	}
+	e.trustedProxyHops.Store(int64(n))
+	return e
 }
 
 // New returns an Engine with no routes or middleware registered
 func New() *Engine {
 	e := &Engine{mux: http.NewServeMux()}
+	e.trustedProxyHops.Store(1)
 	e.RouterGroup = RouterGroup{engine: e, prefix: "/"}
 	return e
 }
 
 // route is the http.Handler registered on the underlying ServeMux for each route
 type route struct {
+	engine   *Engine
 	handlers []HandlerFunc
 	fullPath string
 }
 
 // ServeHTTP runs the route's handler chain
 func (rt *route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	newContext(w, r, rt.handlers, rt.fullPath).Next()
+	newContext(
+		w, r, rt.handlers, rt.fullPath,
+		rt.engine.trustProxy.Load(), int(rt.engine.trustedProxyHops.Load())).Next()
 }
 
 // ServeHTTP runs the matched route, or the global middleware around the
@@ -59,7 +92,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	chain := make([]HandlerFunc, 0, len(global)+1)
 	chain = append(chain, global...)
 	chain = append(chain, final)
-	newContext(w, r, chain, "").Next()
+	newContext(w, r, chain, "", e.trustProxy.Load(), int(e.trustedProxyHops.Load())).Next()
 }
 
 /* -------- Route Grouping -------- */
@@ -178,7 +211,7 @@ func (g *RouterGroup) handle(method, relativePath string, handlers []HandlerFunc
 	g.engine.mu.Lock()
 	defer g.engine.mu.Unlock()
 
-	rt := &route{handlers: g.combineHandlers(handlers), fullPath: fullPath}
+	rt := &route{engine: g.engine, handlers: g.combineHandlers(handlers), fullPath: fullPath}
 	g.engine.mux.Handle(muxPattern, rt)
 
 	for p := g; p != nil; p = p.parent {

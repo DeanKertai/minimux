@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -16,24 +18,28 @@ type Context struct {
 	Request *http.Request
 	Writer  ResponseWriter
 
-	handlers []HandlerFunc
-	index    int
-	aborted  bool
-	fullPath string
+	handlers         []HandlerFunc
+	index            int
+	aborted          bool
+	fullPath         string
+	trustProxy       bool // whether X-Forwarded-For may be trusted when resolving client IP
+	trustedProxyHops int  // how many trusted proxies sit in front of the server
 
 	mu   sync.RWMutex
 	keys map[string]any
 }
 
 // newContext allocates a Context for a single request
-func newContext(w http.ResponseWriter, r *http.Request, handlers []HandlerFunc, fullPath string) *Context {
+func newContext(w http.ResponseWriter, r *http.Request, handlers []HandlerFunc, fullPath string, trustProxy bool, trustedProxyHops int) *Context {
 	return &Context{
-		Request:  r,
-		Writer:   newResponseWriter(w),
-		handlers: handlers,
-		index:    -1,
-		aborted:  false,
-		fullPath: fullPath,
+		Request:          r,
+		Writer:           newResponseWriter(w),
+		handlers:         handlers,
+		index:            -1,
+		aborted:          false,
+		fullPath:         fullPath,
+		trustProxy:       trustProxy,
+		trustedProxyHops: trustedProxyHops,
 	}
 }
 
@@ -89,6 +95,44 @@ func (c *Context) Query(key string) string {
 // the request did not match a route
 func (c *Context) FullPath() string {
 	return c.fullPath
+}
+
+// ClientIP returns the client's IP address.
+//
+// By default the IP is taken from the connection's RemoteAddr. When the Engine
+// was configured with SetTrustProxy(true), the address a trusted proxy appended
+// to the X-Forwarded-For header is returned instead. Returns "" when no IP can be
+// determined.
+//
+// Each proxy appends the address of the peer it received the connection from,
+// so the client is the trustedProxyHops-th entry counting from the right of
+// X-Forwarded-For. With the default of one hop (SetTrustedProxyHops) the
+// right-most entry is used.
+func (c *Context) ClientIP() string {
+	if c.trustProxy {
+		if xff := c.Request.Header.Get("X-Forwarded-For"); xff != "" {
+			if ip := parseForwardedIP(xff, c.trustedProxyHops); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil {
+		return c.Request.RemoteAddr
+	}
+	return host
+}
+
+// parseForwardedIP extracts the client IP from an X-Forwarded-For header value,
+// skipping the hops trusted proxies appended. It returns nil when the header has
+// fewer than hops entries or the client entry is not a valid IP.
+func parseForwardedIP(xff string, hops int) net.IP {
+	entries := strings.Split(xff, ",")
+	idx := len(entries) - hops
+	if idx < 0 {
+		return nil
+	}
+	return net.ParseIP(strings.TrimSpace(entries[idx]))
 }
 
 /* ---------- Response helpers ---------- */

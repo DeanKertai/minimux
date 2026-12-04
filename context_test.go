@@ -10,7 +10,79 @@ import (
 )
 
 func newTestContext() *Context {
-	return newContext(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), nil, "")
+	return newContext(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), nil, "", false, 1)
+}
+
+func TestClientIP(t *testing.T) {
+	tests := []struct {
+		name       string
+		trustProxy bool
+		hops       int
+		remoteAddr string
+		xForward   string
+		want       string
+	}{
+		{"remote addr only", false, 1, "192.0.2.1:1234", "", "192.0.2.1"},
+		{"xff ignored when untrusted", false, 1, "192.0.2.1:1234", "203.0.113.9", "192.0.2.1"},
+		{"xff used when trusted", true, 1, "192.0.2.1:1234", "203.0.113.9", "203.0.113.9"},
+		{"right-most xff entry used", true, 1, "192.0.2.1:1234", "203.0.113.9, 198.51.100.7, 192.0.2.5", "192.0.2.5"},
+		{"spoofed left entries ignored", true, 1, "192.0.2.1:1234", "1.2.3.4, 203.0.113.9", "203.0.113.9"},
+		{"xff whitespace trimmed", true, 1, "192.0.2.1:1234", "  198.51.100.7 , 203.0.113.9 ", "203.0.113.9"},
+		{"invalid last xff falls back", true, 1, "192.0.2.1:1234", "198.51.100.7, unknown", "192.0.2.1"},
+		{"empty xff falls back", true, 1, "192.0.2.1:1234", "", "192.0.2.1"},
+		{"ipv6 remote addr", false, 1, "[2001:db8::1]:1234", "", "2001:db8::1"},
+		{"ipv6 xff trusted", true, 1, "192.0.2.1:1234", "2001:db8::1", "2001:db8::1"},
+		{"remote addr without port", false, 1, "192.0.2.1", "", "192.0.2.1"},
+		{"empty remote addr", false, 1, "", "", ""},
+		{"two hops use second from right", true, 2, "192.0.2.1:1234", "9.9.9.9, 203.0.113.9, 192.0.2.5", "203.0.113.9"},
+		{"two hops ignore spoofed left entries", true, 2, "192.0.2.1:1234", "1.2.3.4, 9.9.9.9, 203.0.113.9, 192.0.2.5", "203.0.113.9"},
+		{"hops exceed entries falls back", true, 2, "192.0.2.1:1234", "203.0.113.9", "192.0.2.1"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/", nil)
+			req.RemoteAddr = tc.remoteAddr
+			if tc.xForward != "" {
+				req.Header.Set("X-Forwarded-For", tc.xForward)
+			}
+			c := newContext(httptest.NewRecorder(), req, nil, "", tc.trustProxy, tc.hops)
+			if got := c.ClientIP(); got != tc.want {
+				t.Errorf("ClientIP() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSetTrustProxyDefaultsOffAndChains(t *testing.T) {
+	r := New()
+	if r.trustProxy.Load() {
+		t.Error("trust proxy should default to false")
+	}
+	if got := r.SetTrustProxy(true); got != r {
+		t.Error("SetTrustProxy should return the Engine for chaining")
+	}
+	if !r.trustProxy.Load() {
+		t.Error("trust proxy should be enabled after SetTrustProxy(true)")
+	}
+	r.SetTrustProxy(false)
+	if r.trustProxy.Load() {
+		t.Error("trust proxy should be disabled after SetTrustProxy(false)")
+	}
+}
+
+func TestSetTrustedProxyHopsDefaultsToOneAndChains(t *testing.T) {
+	r := New()
+	if got := r.trustedProxyHops.Load(); got != 1 {
+		t.Errorf("trusted proxy hops default = %d, want 1", got)
+	}
+	if got := r.SetTrustedProxyHops(3); got != r {
+		t.Error("SetTrustedProxyHops should return the Engine for chaining")
+	}
+	if got := r.trustedProxyHops.Load(); got != 3 {
+		t.Errorf("trusted proxy hops = %d, want 3", got)
+	}
+	testutil.ExpectPanic(t, "n >= 1", func() { r.SetTrustedProxyHops(0) })
 }
 
 func TestKeysTypedAccessors(t *testing.T) {
