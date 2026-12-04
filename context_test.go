@@ -3,6 +3,7 @@ package minimux
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -195,6 +196,87 @@ func TestResponseHelpers(t *testing.T) {
 	if rec.Header().Get("X-A") != "1" || rec.Header().Get("X-B") != "" {
 		t.Errorf("headers = %v", rec.Header())
 	}
+}
+
+func TestSetCookie(t *testing.T) {
+	newCookieContext := func() (*httptest.ResponseRecorder, *Context) {
+		rec := httptest.NewRecorder()
+		return rec, newContext(rec, httptest.NewRequest("GET", "/", nil), nil, "", false, 1)
+	}
+
+	t.Run("all attributes", func(t *testing.T) {
+		rec, c := newCookieContext()
+		c.SetCookie(http.Cookie{
+			Name:     "session",
+			Value:    "abc123",
+			MaxAge:   3600,
+			Path:     "/app",
+			Domain:   "example.com",
+			SameSite: http.SameSiteStrictMode,
+			Secure:   true,
+			HttpOnly: true,
+		})
+
+		cookies := (&http.Response{Header: rec.Header()}).Cookies()
+		if len(cookies) != 1 {
+			t.Fatalf("got %d cookies, want 1 (Set-Cookie %q)", len(cookies), rec.Header().Get("Set-Cookie"))
+		}
+		got := cookies[0]
+		if got.Name != "session" || got.Value != "abc123" || got.Path != "/app" ||
+			got.Domain != "example.com" || got.MaxAge != 3600 ||
+			got.SameSite != http.SameSiteStrictMode || !got.Secure || !got.HttpOnly {
+			t.Errorf("cookie = %+v", got)
+		}
+	})
+
+	t.Run("empty path defaults to root and max-age zero is a session", func(t *testing.T) {
+		rec, c := newCookieContext()
+		c.SetCookie(http.Cookie{Name: "a", Value: "b", SameSite: http.SameSiteLaxMode, HttpOnly: true, Secure: true})
+
+		got := (&http.Response{Header: rec.Header()}).Cookies()[0]
+		if got.Path != "/" {
+			t.Errorf("Path = %q, want %q", got.Path, "/")
+		}
+		if got.MaxAge != 0 {
+			t.Errorf("MaxAge = %d, want 0 (session cookie)", got.MaxAge)
+		}
+		if got.SameSite != http.SameSiteLaxMode {
+			t.Errorf("SameSite = %v, want Lax", got.SameSite)
+		}
+	})
+
+	t.Run("same-site none", func(t *testing.T) {
+		rec, c := newCookieContext()
+		c.SetCookie(http.Cookie{ //nolint:gosec // SameSite=None is intentionally exercised here
+			Name:     "a",
+			Value:    "b",
+			Path:     "/",
+			SameSite: http.SameSiteNoneMode,
+			Secure:   true,
+			HttpOnly: true,
+		})
+
+		got := (&http.Response{Header: rec.Header()}).Cookies()[0]
+		if got.SameSite != http.SameSiteNoneMode {
+			t.Errorf("SameSite = %v, want None", got.SameSite)
+		}
+	})
+
+	t.Run("negative max-age deletes", func(t *testing.T) {
+		rec, c := newCookieContext()
+		c.SetCookie(http.Cookie{
+			Name:     "gone",
+			MaxAge:   -1,
+			Path:     "/",
+			SameSite: http.SameSiteLaxMode,
+			Secure:   true,
+			HttpOnly: true,
+		})
+
+		if header := rec.Header().Get("Set-Cookie"); !strings.Contains(header, "Max-Age=0") {
+			t.Errorf("Set-Cookie = %q, want to contain Max-Age=0", header)
+		}
+	})
 }
 
 func TestJSONEncodingFailure(t *testing.T) {

@@ -152,6 +152,14 @@ func (c *Context) Header(key, value string) {
 	c.Writer.Header().Set(key, value)
 }
 
+// SetCookie adds a Set-Cookie header to the response
+func (c *Context) SetCookie(cookie http.Cookie) { //nolint:gosec // setter for a caller-provided cookie; not a cookie factory
+	if cookie.Path == "" {
+		cookie.Path = "/"
+	}
+	http.SetCookie(c.Writer, &cookie)
+}
+
 // Status writes the response status code
 func (c *Context) Status(code int) {
 	c.Writer.WriteHeader(code)
