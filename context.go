@@ -97,6 +97,12 @@ func (c *Context) FullPath() string {
 	return c.fullPath
 }
 
+// GetHeader returns the value of the request header for the given key.
+// Convenience function for c.Request.Header.Get(key)
+func (c *Context) GetHeader(key string) string {
+	return c.Request.Header.Get(key)
+}
+
 // ClientIP returns the client's IP address.
 //
 // By default the IP is taken from the connection's RemoteAddr. When the Engine
