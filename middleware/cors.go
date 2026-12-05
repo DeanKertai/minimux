@@ -77,7 +77,10 @@ type cors struct {
 // It sets the relevant Access-Control-* response headers, answers preflight
 // (OPTIONS) requests with 204, and rejects requests from origins that are not
 // allowed with 403. Requests without an Origin header and same-origin requests
-// pass through untouched.
+// pass through with no Access-Control-* headers.
+//
+// Every response gets "Vary: Origin", so a shared cache never serves a
+// response made for one origin to another.
 //
 // A request is same-origin only when its Origin matches the scheme of the
 // connection (https when the request arrived over TLS, http otherwise) and
@@ -113,6 +116,10 @@ func newCors(config CorsConfig) *cors {
 
 // apply implements the middleware for a single request
 func (c *cors) apply(ctx *minimux.Context) {
+	// Every response depends on Origin, including pass-through and 403
+	// responses, so shared caches must key on it
+	ctx.Writer.Header().Add(headerVary, headerOrigin)
+
 	origin := ctx.GetHeader(headerOrigin)
 	if origin == "" {
 		// Not a CORS request.
@@ -246,8 +253,6 @@ func generateNormalHeaders(c CorsConfig, allowAllOrigins bool) http.Header {
 	}
 	if allowAllOrigins {
 		headers.Set(headerAccessControlAllowOrigin, "*")
-	} else {
-		headers.Set(headerVary, headerOrigin)
 	}
 	return headers
 }
@@ -270,8 +275,8 @@ func generatePreflightHeaders(c CorsConfig, allowAllOrigins bool) http.Header {
 	if allowAllOrigins {
 		headers.Set(headerAccessControlAllowOrigin, "*")
 	} else {
-		// Caches must key on all three request headers for non-wildcard origins.
-		headers.Add(headerVary, headerOrigin)
+		// Caches must also key on these for non-wildcard origins. Vary: Origin
+		// is added by apply.
 		headers.Add(headerVary, headerAccessControlRequestMethod)
 		headers.Add(headerVary, headerAccessControlRequestHeaders)
 	}

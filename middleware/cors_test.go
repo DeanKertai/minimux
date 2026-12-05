@@ -172,6 +172,38 @@ func TestCorsSameOriginRequiresMatchingScheme(t *testing.T) {
 	}
 }
 
+func TestCorsVaryOriginOnEveryResponse(t *testing.T) {
+	wildcard := CorsConfig{AllowAllOrigins: true}
+	cases := []struct {
+		name     string
+		cfg      CorsConfig
+		method   string
+		origin   string
+		wantVary []string
+	}{
+		{"no origin", corsTestConfig(), http.MethodGet, "", []string{"Origin"}},
+		{"same origin", corsTestConfig(), http.MethodGet, "http://example.com", []string{"Origin"}},
+		{"disallowed origin", corsTestConfig(), http.MethodGet, "https://evil.test", []string{"Origin"}},
+		{"allowed origin", corsTestConfig(), http.MethodGet, "https://frontend.test", []string{"Origin"}},
+		{"wildcard no origin", wildcard, http.MethodGet, "", []string{"Origin"}},
+		{"wildcard with origin", wildcard, http.MethodGet, "https://anything.test", []string{"Origin"}},
+		{"wildcard preflight", wildcard, http.MethodOptions, "https://anything.test", []string{"Origin"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := corsRouter(t, tc.cfg)
+			var headers map[string]string
+			if tc.origin != "" {
+				headers = map[string]string{"Origin": tc.origin}
+			}
+			rec := corsRequest(t, r, tc.method, headers)
+			if got := rec.Header().Values("Vary"); !slices.Equal(got, tc.wantVary) {
+				t.Errorf("Vary = %v, want %v", got, tc.wantVary)
+			}
+		})
+	}
+}
+
 func TestCorsAllowAllOrigins(t *testing.T) {
 	r, _ := corsRouter(t, CorsConfig{AllowOrigins: []string{"*"}})
 	rec := corsRequest(t, r, http.MethodGet, map[string]string{"Origin": "https://anything.test"})
