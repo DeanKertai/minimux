@@ -137,6 +137,41 @@ func TestCorsSameOriginPassesThrough(t *testing.T) {
 	}
 }
 
+func TestCorsSameOriginRequiresMatchingScheme(t *testing.T) {
+	// httptest.NewRequest sets Request.TLS when the target is an https URL.
+	cases := []struct {
+		name     string
+		target   string
+		origin   string
+		wantCode int
+		wantRan  bool
+	}{
+		{"http origin on http request", "http://example.com/data", "http://example.com", http.StatusOK, true},
+		{"https origin on https request", "https://example.com/data", "https://example.com", http.StatusOK, true},
+		{"https origin on http request", "http://example.com/data", "https://example.com", http.StatusForbidden, false},
+		{"http origin on https request", "https://example.com/data", "http://example.com", http.StatusForbidden, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r, ran := corsRouter(t, corsTestConfig())
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			req.Header.Set("Origin", tc.origin)
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+
+			if rec.Code != tc.wantCode {
+				t.Errorf("status = %d, want %d", rec.Code, tc.wantCode)
+			}
+			if *ran != tc.wantRan {
+				t.Errorf("handler ran = %v, want %v", *ran, tc.wantRan)
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+				t.Errorf("unexpected Access-Control-Allow-Origin %q", got)
+			}
+		})
+	}
+}
+
 func TestCorsAllowAllOrigins(t *testing.T) {
 	r, _ := corsRouter(t, CorsConfig{AllowOrigins: []string{"*"}})
 	rec := corsRequest(t, r, http.MethodGet, map[string]string{"Origin": "https://anything.test"})

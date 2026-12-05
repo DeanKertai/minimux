@@ -79,6 +79,11 @@ type cors struct {
 // allowed with 403. Requests without an Origin header and same-origin requests
 // pass through untouched.
 //
+// A request is same-origin only when its Origin matches the scheme of the
+// connection (https when the request arrived over TLS, http otherwise) and
+// the Host header. Behind a proxy that terminates TLS or rewrites Host the
+// site's own origin is not detected, so list it in AllowOrigins.
+//
 // Cors panics if config is invalid (for example when no origin is allowed,
 // when AllowAllOrigins is combined with AllowOrigins/AllowOriginFunc, or when
 // AllowCredentials is combined with a wildcard origin).
@@ -115,8 +120,7 @@ func (c *cors) apply(ctx *minimux.Context) {
 		return
 	}
 
-	host := ctx.Request.Host
-	if origin == "http://"+host || origin == "https://"+host {
+	if sameOrigin(ctx.Request, origin) {
 		// Same-origin request that happens to carry an Origin header
 		ctx.Next()
 		return
@@ -141,6 +145,17 @@ func (c *cors) apply(ctx *minimux.Context) {
 		ctx.Header(headerAccessControlAllowOrigin, origin)
 	}
 	ctx.Next()
+}
+
+// sameOrigin reports whether origin matches the scheme and host the request
+// arrived on. The scheme is taken from the connection, never from a header,
+// so an http origin is not same-origin with an https request or the reverse
+func sameOrigin(r *http.Request, origin string) bool {
+	scheme := "http://"
+	if r.TLS != nil {
+		scheme = "https://"
+	}
+	return origin == scheme+r.Host
 }
 
 // originAllowed reports whether origin may make a cross-origin request
