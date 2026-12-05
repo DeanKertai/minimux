@@ -97,6 +97,16 @@ func (c *Context) FullPath() string {
 	return c.fullPath
 }
 
+// ReadBodyJSON decodes the request body, which is assumed to be JSON, into a
+// value of type T and returns it. It returns an error if decoding fails
+func ReadBodyJSON[T any](c *Context) (T, error) {
+	var v T
+	if err := json.NewDecoder(c.Request.Body).Decode(&v); err != nil {
+		return v, fmt.Errorf("minimux: decoding JSON request body: %w", err)
+	}
+	return v, nil
+}
+
 // GetHeader returns the value of the request header for the given key.
 // Convenience function for c.Request.Header.Get(key)
 func (c *Context) GetHeader(key string) string {

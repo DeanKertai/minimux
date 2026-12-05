@@ -55,6 +55,43 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
+func TestReadBodyJSON(t *testing.T) {
+	type payload struct {
+		Name string `json:"name"`
+		Age  int    `json:"age"`
+	}
+	newJSONContext := func(body string) *Context {
+		return newContext(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(body)), nil, "", false, 1)
+	}
+
+	t.Run("decodes into struct", func(t *testing.T) {
+		got, err := ReadBodyJSON[payload](newJSONContext(`{"name":"ada","age":36}`))
+		if err != nil {
+			t.Fatalf("ReadBodyJSON error: %v", err)
+		}
+		if got.Name != "ada" || got.Age != 36 {
+			t.Errorf("payload = %+v", got)
+		}
+	})
+
+	t.Run("invalid json returns error", func(t *testing.T) {
+		_, err := ReadBodyJSON[payload](newJSONContext(`{"name":`))
+		if err == nil {
+			t.Fatal("expected error for invalid JSON")
+		}
+		if !strings.Contains(err.Error(), "minimux: decoding JSON request body") {
+			t.Errorf("error = %v", err)
+		}
+	})
+
+	t.Run("empty body returns error", func(t *testing.T) {
+		c := newContext(httptest.NewRecorder(), httptest.NewRequest("POST", "/", nil), nil, "", false, 1)
+		if _, err := ReadBodyJSON[payload](c); err == nil {
+			t.Error("expected error for empty body")
+		}
+	})
+}
+
 func TestSetTrustProxyDefaultsOffAndChains(t *testing.T) {
 	r := New()
 	if r.trustProxy.Load() {
