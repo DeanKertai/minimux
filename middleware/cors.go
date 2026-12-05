@@ -79,8 +79,9 @@ type cors struct {
 // allowed with 403. Requests without an Origin header and same-origin requests
 // pass through untouched.
 //
-// Cors panics if config is invalid (for example when no origin is allowed, or
-// when AllowAllOrigins is combined with AllowOrigins/AllowOriginFunc).
+// Cors panics if config is invalid (for example when no origin is allowed,
+// when AllowAllOrigins is combined with AllowOrigins/AllowOriginFunc, or when
+// AllowCredentials is combined with a wildcard origin).
 func Cors(config CorsConfig) minimux.HandlerFunc {
 	c := newCors(config)
 	return func(ctx *minimux.Context) {
@@ -91,15 +92,10 @@ func Cors(config CorsConfig) minimux.HandlerFunc {
 // newCors validates config and precomputes the response headers.
 func newCors(config CorsConfig) *cors {
 	if err := config.validate(); err != nil {
-		panic("minimux: " + err.Error())
+		panic("cors middleware: " + err.Error())
 	}
 
-	allowAllOrigins := config.AllowAllOrigins
-	for _, origin := range config.AllowOrigins {
-		if origin == "*" {
-			allowAllOrigins = true
-		}
-	}
+	allowAllOrigins := config.allowsAllOrigins()
 
 	return &cors{
 		allowAllOrigins:  allowAllOrigins,
@@ -184,6 +180,11 @@ func (c CorsConfig) validate() error {
 	if !c.AllowAllOrigins && !hasOriginFunc && len(c.AllowOrigins) == 0 {
 		return errors.New("CorsConfig: at least one of AllowAllOrigins, AllowOrigins or AllowOriginFunc is required")
 	}
+	// Browsers reject a wildcard origin combined with credentials, so the
+	// response would silently break for every cross-origin caller
+	if c.AllowCredentials && c.allowsAllOrigins() {
+		return errors.New("CorsConfig: AllowCredentials cannot be combined with a wildcard origin (AllowAllOrigins or \"*\")")
+	}
 	for _, origin := range c.AllowOrigins {
 		if strings.Contains(origin, "*") || hasAllowedSchema(origin) {
 			continue
@@ -192,6 +193,20 @@ func (c CorsConfig) validate() error {
 			origin, strings.Join(defaultSchemas, " or "))
 	}
 	return nil
+}
+
+// allowsAllOrigins reports whether config allows every origin, either through
+// the AllowAllOrigins field or a "*" entry in AllowOrigins
+func (c CorsConfig) allowsAllOrigins() bool {
+	if c.AllowAllOrigins {
+		return true
+	}
+	for _, origin := range c.AllowOrigins {
+		if origin == "*" {
+			return true
+		}
+	}
+	return false
 }
 
 // hasAllowedSchema reports whether origin begins with an allowed URL scheme

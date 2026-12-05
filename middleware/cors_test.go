@@ -163,10 +163,12 @@ func TestCorsAllowOriginFunc(t *testing.T) {
 
 func TestCorsInvalidConfigPanics(t *testing.T) {
 	cases := map[string]CorsConfig{
-		"no origins":            {},
-		"allow all and origins": {AllowAllOrigins: true, AllowOrigins: []string{"https://example.com"}},
-		"allow all and func":    {AllowAllOrigins: true, AllowOriginFunc: func(string) bool { return true }},
-		"origin without schema": {AllowOrigins: []string{"example.com"}},
+		"no origins":                      {},
+		"allow all and origins":           {AllowAllOrigins: true, AllowOrigins: []string{"https://example.com"}},
+		"allow all and func":              {AllowAllOrigins: true, AllowOriginFunc: func(string) bool { return true }},
+		"origin without schema":           {AllowOrigins: []string{"example.com"}},
+		"allow all and credentials":       {AllowAllOrigins: true, AllowCredentials: true},
+		"wildcard origin and credentials": {AllowOrigins: []string{"*"}, AllowCredentials: true},
 	}
 	for name, cfg := range cases {
 		t.Run(name, func(t *testing.T) {
