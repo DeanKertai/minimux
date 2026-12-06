@@ -1,6 +1,7 @@
 package minimux
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -233,6 +234,43 @@ func TestResponseHelpers(t *testing.T) {
 	if rec.Header().Get("X-A") != "1" || rec.Header().Get("X-B") != "" {
 		t.Errorf("headers = %v", rec.Header())
 	}
+}
+
+func TestCookie(t *testing.T) {
+	newCookieReqContext := func(cookie string) *Context {
+		req := httptest.NewRequest("GET", "/", nil)
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+		return newContext(httptest.NewRecorder(), req, nil, "", false, 1)
+	}
+
+	t.Run("returns value", func(t *testing.T) {
+		got, err := newCookieReqContext("session=abc123").Cookie("session")
+		if err != nil {
+			t.Fatalf("Cookie error: %v", err)
+		}
+		if got != "abc123" {
+			t.Errorf("value = %q, want %q", got, "abc123")
+		}
+	})
+
+	t.Run("url-unescapes value", func(t *testing.T) {
+		got, err := newCookieReqContext("name=a%20b").Cookie("name")
+		if err != nil {
+			t.Fatalf("Cookie error: %v", err)
+		}
+		if got != "a b" {
+			t.Errorf("value = %q, want %q", got, "a b")
+		}
+	})
+
+	t.Run("missing cookie returns ErrNoCookie", func(t *testing.T) {
+		_, err := newCookieReqContext("").Cookie("session")
+		if !errors.Is(err, http.ErrNoCookie) {
+			t.Errorf("err = %v, want http.ErrNoCookie", err)
+		}
+	})
 }
 
 func TestSetCookie(t *testing.T) {

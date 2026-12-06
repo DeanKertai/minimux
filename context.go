@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 )
@@ -111,6 +112,20 @@ func ReadBodyJSON[T any](c *Context) (T, error) {
 // Convenience function for c.Request.Header.Get(key)
 func (c *Context) GetHeader(key string) string {
 	return c.Request.Header.Get(key)
+}
+
+// Cookie returns the value of the named request cookie. It returns
+// http.ErrNoCookie if the cookie is not present. The value is URL-unescaped.
+func (c *Context) Cookie(name string) (string, error) {
+	cookie, err := c.Request.Cookie(name)
+	if err != nil {
+		return "", err
+	}
+	value, err := url.QueryUnescape(cookie.Value)
+	if err != nil {
+		return "", fmt.Errorf("minimux: decoding cookie %q: %w", name, err)
+	}
+	return value, nil
 }
 
 // ClientIP returns the client's IP address.
