@@ -93,6 +93,33 @@ func TestReadBodyJSON(t *testing.T) {
 	})
 }
 
+func TestDefaultQuery(t *testing.T) {
+	tests := []struct {
+		name     string
+		target   string
+		key      string
+		fallback string
+		want     string
+	}{
+		{"present value", "/?q=x", "q", "def", "x"},
+		{"absent key", "/", "q", "def", "def"},
+		{"first value wins", "/?q=a&q=b", "q", "def", "a"},
+		{"empty fallback", "/", "q", "", ""},
+		// A parameter that is present but empty (?q=) currently falls back.
+		// Gin would return the empty value here because the key exists.
+		{"present but empty falls back", "/?q=", "q", "def", "def"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newContext(httptest.NewRecorder(), httptest.NewRequest("GET", tc.target, nil), nil, "", false, 1)
+			if got := c.DefaultQuery(tc.key, tc.fallback); got != tc.want {
+				t.Errorf("DefaultQuery(%q, %q) = %q, want %q", tc.key, tc.fallback, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSetTrustProxyDefaultsOffAndChains(t *testing.T) {
 	r := New()
 	if r.trustProxy.Load() {

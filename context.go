@@ -92,6 +92,14 @@ func (c *Context) Query(key string) string {
 	return c.Request.URL.Query().Get(key)
 }
 
+// DefaultQuery returns the first value of the URL query parameter, or the provided fallback
+func (c *Context) DefaultQuery(key, fallback string) string {
+	if v := c.Query(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
 // FullPath returns the registered route path (e.g. "/users/{id}"), or "" if
 // the request did not match a route
 func (c *Context) FullPath() string {
